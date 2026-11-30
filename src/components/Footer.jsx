@@ -127,6 +127,10 @@ export const Footer = ({ onOpenAuth, onOpenAdmin }) => {
 
         {/* Bottom Bar */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500 font-mono">
+          <nav aria-label="Informative del sito" className="flex flex-wrap gap-x-3 gap-y-1">
+            <a href="/privacy-e-cookie.html#privacy" className="text-zinc-300 hover:text-cyan-300">Privacy</a>
+            <a href="/privacy-e-cookie.html#cookie" className="text-zinc-300 hover:text-cyan-300">Cookie</a>
+          </nav>
           <p>© {new Date().getFullYear()} HEETS ALCOL TIME · Tutti i diritti riservati.</p>
           <p className="flex items-center gap-1.5">
             Fatto con passione per le serate in montagna <IcebergLogoIcon className="w-4 h-4 text-cyan-400 inline" /> Pinzolo & Campiglio
