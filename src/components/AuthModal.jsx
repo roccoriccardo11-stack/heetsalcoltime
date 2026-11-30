@@ -195,6 +195,12 @@ export const AuthModal = ({ isOpen, onClose, onShowToast, initialInviteToken = n
       }
       const res = await register(name, email, password);
       setLoading(false);
+      if (res.requiresVerification) {
+        setActiveTab('login');
+        setPassword('');
+        onShowToast?.('Controlla la tua email per confermare l’account, poi accedi.', 'info');
+        return;
+      }
       if (res.success) {
         if (onShowToast) {
           onShowToast(`Account creato con successo! Benvenuto su Heets, ${res.user.name}!`, 'success');

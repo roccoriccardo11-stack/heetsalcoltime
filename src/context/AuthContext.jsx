@@ -268,20 +268,22 @@ export const AuthProvider = ({ children }) => {
     initAuth();
 
     // Listen to Supabase Auth state changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (!isMounted) return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      setTimeout(async () => {
+        if (!isMounted) return;
 
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        if (session?.user) {
-          await restoreSession(session.user);
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+          if (session?.user) {
+            await restoreSession(session.user);
+          }
+        } else if (event === 'SIGNED_OUT') {
+          setUser(null);
+          setModerators([]);
+          setInvitesList([]);
         }
-      } else if (event === 'SIGNED_OUT') {
-        setUser(null);
-        setModerators([]);
-        setInvitesList([]);
-      }
 
-      await checkOwnerStatus();
+        await checkOwnerStatus();
+      }, 0);
     });
 
     // Real-time table updates for profiles, moderator invites and app_state system_status
@@ -470,6 +472,9 @@ export const AuthProvider = ({ children }) => {
       });
 
       if (authError) {
+        if (authError.code === 'email_not_confirmed') {
+          return { success: false, error: 'Conferma il tuo indirizzo dal link ricevuto via email, poi accedi.' };
+        }
         return {
           success: false,
           error: authError.message.includes('Invalid login')
@@ -541,18 +546,12 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: 'Registrazione non riuscita. Riprova.' };
       }
 
-      // Ensure profile row in profiles table with strict role='user'
-      const profile = await ensureUserProfile(authData.user);
+      if (!authData.session) return { success: true, requiresVerification: true };
 
-      setUser(profile || {
-        id: authData.user.id,
-        email: cleanEmail,
-        name: cleanName,
-        role: 'user',
-        avatar: '⛷️',
-        isActive: true
-      });
+      const profile = await ensureUserProfile(authData.session.user);
+      if (!profile) return { success: false, error: 'Profilo non disponibile. Riprova ad accedere.' };
 
+      setUser(profile);
       return { success: true, user: profile };
     } catch (err) {
       return { success: false, error: err.message || 'Errore durante la registrazione.' };
@@ -604,36 +603,36 @@ export const AuthProvider = ({ children }) => {
         options: { data: { name: cleanName } }
       });
 
-      if (authError) {
-        if (authError.message.includes('already registered')) {
-          const { error: signInErr } = await supabase.auth.signInWithPassword({
-            email: cleanEmail,
-            password: cleanPass
-          });
-          if (signInErr) return { success: false, error: 'Email già registrata con altra password.' };
-        } else {
-          return { success: false, error: authError.message };
-        }
+      if (authError && authError.code !== 'user_already_exists' && !/already registered/i.test(authError.message)) {
+        return { success: false, error: authError.message };
       }
 
-      // Elevate strictly to moderator via DB RPC
+      let session = authData?.session;
+      if (!session) {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: cleanPass
+        });
+        if (error || !data?.session) {
+          return { success: false, error: 'Se hai ricevuto una mail di conferma, aprila e poi riapri lo stesso invito. Se hai già un account, usa la password di quell’account.' };
+        }
+        session = data.session;
+      }
+
+      const profile = await ensureUserProfile(session.user);
+      if (!profile) return { success: false, error: 'Profilo non disponibile. Riprova tra poco.' };
+      if (profile.role === 'owner') return { success: false, error: 'Usa un indirizzo diverso da quello del proprietario.' };
+
       const { error: rpcErr } = await supabase.rpc('register_moderator_with_invite', {
         p_name: cleanName,
         p_token: cleanToken
       });
+      if (rpcErr) return { success: false, error: rpcErr.message };
 
-      if (rpcErr) {
-        return { success: false, error: rpcErr.message };
+      const modProfile = await fetchUserProfile(session.user.id);
+      if (modProfile?.role !== 'moderator' || !modProfile.isActive) {
+        return { success: false, error: 'Invito elaborato. Accedi di nuovo per aggiornare il profilo.' };
       }
-
-      const modProfile = {
-        id: authData?.user?.id,
-        email: cleanEmail,
-        name: cleanName,
-        role: 'moderator',
-        avatar: '🛡️',
-        isActive: true
-      };
 
       setUser(modProfile);
       return { success: true, user: modProfile };
